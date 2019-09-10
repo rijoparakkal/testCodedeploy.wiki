@@ -43,3 +43,61 @@ We are giving the URL of ElasticSearch in above config file and specifying the I
 $ docker build --tag fluent-bit:0.1 .
 $ ecs-cli push fluent-bit:0.1
 ``` 
+* Now we need to create a fluent-bit daemon service in our ECS cluster using the above container image.
+```
+$ aws cloudformation deploy \
+      --template-file ecs-fluent-bit-daemonset.yml \
+      --stack-name ecs-fluent-bit-daemon-service \
+      --parameter-overrides \
+      EnvironmentName=fluentbit-daemon-service \
+      DockerImage=XXXXXXXXXXXX.dkr.ecr.us-west-2.amazonaws.com/fluent-bit:0.1 \
+      Cluster=<cluster name> \
+      --region <region> \
+      --capabilities CAPABILITY_NAMED_IAM
+```
+[ecs-fluent-bit-daemonset.yml](https://raw.githubusercontent.com/rioseo/devops-wiki/master/fluentbit/ecs-fluent-bit-daemonset.yml)
+* This will create a daemon task in all container instances.
+* Now we can specify the log driver option in our container task definition    
+For example 
+```
+{
+	"requiresCompatibilities": [
+		"EC2"
+	],
+	"containerDefinitions": [{
+		"name": "nginx-fluentbitdemo",
+		"image": "nginx:1.17",
+		"memory": 100,
+		"essential": true,
+		"portMappings": [{
+			"hostPort": 80,
+			"protocol": "tcp",
+			"containerPort": 80
+		}],
+		"logConfiguration": {
+			"logDriver": "fluentd",
+			"options": {
+				"fluentd-address": "unix:///var/run/fluent.sock",
+				"tag": "logs-from-nginx"
+			}
+		}
+	}],
+	"family": "nginx-fluentbitdemo"
+}
+
+
+
+```
+* In above task definition we are specifying the log driver as **fluentd** and fluent-address as **unix:///var/run/fluent.sock**
+* If we need to stream custom log files using fluent-bit then we need to create symlinks to STDOUT pipe. We can accomplish this task using our container docker file.    
+For example
+```
+RUN ln -sf /proc/1/fd/1 /var/log/apache2/access.log
+RUN ln -sf /proc/1/fd/1 /var/log/custom/custom.log
+```
+Note : Need to run above lines before restarting the services. 
+
+## URLs of ElasticSearch and Kibana ( ECS DEV Cluster )
+* Kibana - https://kibana.dev.binaryfountain.com/app/kibana#/discover?_g=()
+* Live Log trail - https://kibana.dev.binaryfountain.com/app/logtrail
+* ElasticSearch - http://elasticsearch.dev.binaryfountain.com/
