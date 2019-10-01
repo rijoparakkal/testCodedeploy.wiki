@@ -7,6 +7,7 @@ Fluent Bit is an open source and multi-platform Log Processor and Forwarder whic
 We are using fluent bit for streaming logs from our ECS Cluster to ElasticSearch. 
 
 ## Workflow
+## Configuration
 * Create the td-agent-bit.conf(Fluentbit config file) as follows 
 ```
 [SERVICE]
@@ -69,7 +70,7 @@ We are using fluent bit for streaming logs from our ECS Cluster to ElasticSearch
 
 
 ```
-## Notes
+### Notes
 * We mentioned our log file path as ` path /var/log/binaryfountain/user-api/user-api.log `     
 * We mentioned output as Elastic Search URL ` Host  elasticsearch.dev.binaryfountain.com `
 * We are using parsers.conf for parsing our multiline exceptions with the help of regex
@@ -96,5 +97,78 @@ We are using fluent bit for streaming logs from our ECS Cluster to ElasticSearch
 
 ``` 
 
-## Notes
+### Notes
 
+* Parser Start is the regex matching the log entries without the multiline exceptions.
+* Parser Entire is the regex matching all the log entries including multiline exceptions.
+
+## Add the fluent bit installation commands to our docker file
+
+```
+RUN /usr/bin/wget -qO - http://packages.fluentbit.io/fluentbit.key | apt-key add -
+RUN echo "deb http://packages.fluentbit.io/ubuntu xenial main" >> /etc/apt/sources.list
+RUN apt-get update && apt-get install -y --no-install-recommends td-agent-bit
+COPY td-agent-bit.conf /etc/td-agent-bit/
+COPY parsers.conf /etc/td-agent-bit/
+```
+
+## Add the start script in our start_bf.sh
+
+`/opt/td-agent-bit/bin/td-agent-bit -c /etc/td-agent-bit/td-agent-bit.conf `    
+Now the agent will start pushing the logs to Elastic Search.
+
+
+## Kibana and Log trail installation
+
+` Dockerfile `
+```
+FROM kibana:7.3.2
+RUN ./bin/kibana-plugin install https://github.com/sivasamyk/logtrail/releases/download/v0.1.31/logtrail-7.3.2-0.1.31.zip
+COPY logtrail.json /usr/share/kibana/plugins/logtrail/logtrail.json
+```
+
+` logtrail.json `
+
+```
+{
+  "version" : 2,
+  "index_patterns" : [
+    {
+      "es": {
+        "default_index": "fluentbit*"
+      },
+      "tail_interval_in_seconds": 10,
+      "es_index_time_offset_in_seconds": 0,
+      "display_timezone": "local",
+      "display_timestamp_format": "MMM DD HH:mm:ss",
+      "max_buckets": 500,
+      "default_time_range_in_days" : 0,
+      "max_hosts": 100,
+      "max_events_to_keep_in_viewer": 5000,
+      "default_search": "",
+      "fields" : {
+        "mapping" : {
+            "timestamp" : "@timestamp",
+            "hostname" : "container_name",
+            "message": "log"
+        }
+
+      }
+
+    }
+  ]
+}
+```
+
+### Note
+* Here we mentioned the ES index and mapping fields which we need to display in log tail. We selected the timestamp,container_name and log fields.
+
+## URLs of ElasticSearch and Kibana ( ECS DEV Cluster )
+* Kibana - https://kibana.dev.binaryfountain.com/app/kibana#/discover?_g=()
+* Live Log trail - https://kibana.dev.binaryfountain.com/app/logtrail
+* ElasticSearch - http://elasticsearch.dev.binaryfountain.com/    
+### Notes  
+* Please connect BF VPN to access above URLs
+* Please zoom-out the browser window to see the play/resume button in log trail page if it is not displaying
+
+![](https://raw.githubusercontent.com/rioseo/devops-wiki/rijoparakkal-patch-2/images/logtrail.PNG)
