@@ -7,97 +7,94 @@ Fluent Bit is an open source and multi-platform Log Processor and Forwarder whic
 We are using fluent bit for streaming logs from our ECS Cluster to ElasticSearch. 
 
 ## Workflow
-* Add the following user data to ECS container instances 
-``` 
-#!/bin/bash
-echo "ECS_AVAILABLE_LOGGING_DRIVERS=[\"awslogs\",\"fluentd\"]" >> /etc/ecs/ecs.config 
-```
-* Build a docker image containing fluent-bit configuration    
-###  Dockerfile
-```
-FROM amazon/aws-for-fluent-bit:1.2.0
-ADD fluent-bit.conf /fluent-bit/etc/
-```
-### fluent-bit.conf
+* Create the td-agent-bit.conf(Fluentbit config file) as follows 
 ```
 [SERVICE]
-    Flush        5
-    Daemon       Off
+    # Flush
+    # =====
+    # Set an interval of seconds before to flush records to a destination
+    #Flush        8
+
+    # Daemon
+    # ======
+    # Instruct Fluent Bit to run in foreground or background mode.
+    Daemon       On
+
+    # Log_Level
+    # =========
+    # Set the verbosity level of the service, values can be:
+    #
+    # - error
+    # - warning
+    # - info
+    # - debug
+    # - trace
+    #
+    # By default 'info' is set, that means it includes 'error' and 'warning'.
     Log_Level    debug
 
+    # Parsers_File
+    # ============
+    # Specify an optional 'Parsers' configuration file
+    Parsers_File parsers.conf
+    Plugins_File plugins.conf
+
+    # HTTP Server
+    # ===========
+    # Enable/Disable the built-in HTTP Server for metrics
+    HTTP_Server  Off
+    HTTP_Listen  0.0.0.0
+    HTTP_Port    2020
+
 [INPUT]
-    Name forward
-    unix_path /var/run/fluent.sock
+    Name tail
+    tag tomcat
+    path /var/log/binaryfountain/user-api/user-api.log
+    Multiline On
+    Multiline_Flush 5
+    Parser_Firstline Start
+    Parser_1 Entire
+    Path_Key file
+
+[FILTER]
+    Name record_modifier
+    Match *
+    Record container_name @DOCKER_ENV@-user-api
 
 [OUTPUT]
     Name  es
-    Match *
-    Host elasticsearch.dev.binaryfountain.com
-    Port 80
+    Host  elasticsearch.dev.binaryfountain.com
+    Port  80
     Index fluentbit
-    Type  docker
+
+
 ```
-We are giving the URL of ElasticSearch in above config file and specifying the Index
-* Build the container image and push to ECR repository
+## Notes
+* We mentioned our log file path as ` path /var/log/binaryfountain/user-api/user-api.log `     
+* We mentioned output as Elastic Search URL ` Host  elasticsearch.dev.binaryfountain.com `
+* We are using parsers.conf for parsing our multiline exceptions with the help of regex
+
+` parsers.conf `
+
 ```
-$ docker build --tag fluent-bit:0.1 .
-$ ecs-cli push fluent-bit:0.1
+[PARSER]
+    Name        Start
+    Format      regex
+    Regex       ^(?<time>(\d)+(-\S+)+(\S)+\W(\S)+)(\s+)(?<action>\S+)(\s+)(?<on>\S+)(\s+)(?<log>.*)
+    #Time_Key    time
+    #Time_Format %Y-%m-%d %H:%M:%S.%L
+    #Time_Keep On
+
+[PARSER]
+    Name        Entire
+    Format      regex
+    Regex       (?m-ix)^(?<time>(\d)+(-\S+)+(\S)+\W(\S)+)(\s+)(?<action>\S+)(\s+)(?<on>\S+)(\s+)(?<log>.*)
+    #Time_Key    time
+    #Time_Format %Y-%m-%d %H:%M:%S.%L
+    #Time_Keep On
+
+
 ``` 
-* Now we need to create a fluent-bit daemon service in our ECS cluster using the above container image.
-```
-$ aws cloudformation deploy \
-      --template-file ecs-fluent-bit-daemonset.yml \
-      --stack-name ecs-fluent-bit-daemon-service \
-      --parameter-overrides \
-      EnvironmentName=fluentbit-daemon-service \
-      DockerImage=XXXXXXXXXXXX.dkr.ecr.us-west-2.amazonaws.com/fluent-bit:0.1 \
-      Cluster=<cluster name> \
-      --region <region> \
-      --capabilities CAPABILITY_NAMED_IAM
-```
-[ecs-fluent-bit-daemonset.yml](https://raw.githubusercontent.com/rioseo/devops-wiki/master/fluentbit/ecs-fluent-bit-daemonset.yml)
-* This will create a daemon task in all container instances.
-* Now we can specify the log driver option in our container task definition    
-For example 
-```
-{
-	"requiresCompatibilities": [
-		"EC2"
-	],
-	"containerDefinitions": [{
-		"name": "nginx-fluentbitdemo",
-		"image": "nginx:1.17",
-		"memory": 100,
-		"essential": true,
-		"portMappings": [{
-			"hostPort": 80,
-			"protocol": "tcp",
-			"containerPort": 80
-		}],
-		"logConfiguration": {
-			"logDriver": "fluentd",
-			"options": {
-				"fluentd-address": "unix:///var/run/fluent.sock",
-				"tag": "logs-from-nginx"
-			}
-		}
-	}],
-	"family": "nginx-fluentbitdemo"
-}
 
+## Notes
 
-
-```
-* In above task definition we are specifying the log driver as **fluentd** and fluent-address as **unix:///var/run/fluent.sock**
-* If we need to stream custom log files using fluent-bit then we need to create symlinks to STDOUT pipe. We can accomplish this task using our container docker file.    
-For example
-```
-RUN ln -sf /proc/1/fd/1 /var/log/apache2/access.log
-RUN ln -sf /proc/1/fd/1 /var/log/custom/custom.log
-```
-Note : Need to run above lines before restarting the services. 
-
-## URLs of ElasticSearch and Kibana ( ECS DEV Cluster )
-* Kibana - https://kibana.dev.binaryfountain.com/app/kibana#/discover?_g=()
-* Live Log trail - https://kibana.dev.binaryfountain.com/app/logtrail
-* ElasticSearch - http://elasticsearch.dev.binaryfountain.com/
