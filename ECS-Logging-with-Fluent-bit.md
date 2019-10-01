@@ -171,4 +171,4 @@ COPY logtrail.json /usr/share/kibana/plugins/logtrail/logtrail.json
 * Please connect BF VPN to access above URLs
 * Please zoom-out the browser window to see the play/resume button in log trail page if it is not displaying
 
-![](https://raw.githubusercontent.com/rioseo/devops-wiki/rijoparakkal-patch-2/images/logtrail.PNG)
+![Image](../blob/rijoparakkal-patch-2/images/logtrail.PNG)
